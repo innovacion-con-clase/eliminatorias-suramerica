@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Polla de Fútbol - Eliminatorias Sudamericanas</title>
+    <!-- Inclusión de Tailwind CSS para un diseño moderno y adaptable -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inclusión de Google Fonts para una mejor tipografía -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* Estilos personalizados para complementar Tailwind CSS */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-image:
+                linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.6)),
+                url('https://images.unsplash.com/photo-1553779429-041786571a4f?q=80&w=2070&auto=format&fit=crop');
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+        }
+        .flag-icon {
+            width: 32px;
+            height: 24px;
+            border-radius: 4px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+        }
+        /* Animación para la aparición de elementos */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .fade-in {
+            animation: fadeIn 0.5s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen flex items-center justify-center p-4">
+
+    <main class="w-full max-w-2xl bg-gray-800 bg-opacity-80 backdrop-blur-sm rounded-2xl shadow-2xl p-6 md:p-8 border border-gray-700">
+        
+        <!-- Encabezado de la aplicación -->
+        <header class="text-center mb-6">
+            <h1 class="text-3xl md:text-4xl font-bold text-yellow-300 tracking-tight">Polla de Eliminatorias</h1>
+            <p class="text-gray-300 mt-2">¡Registra a los participantes y que gane el mejor!</p>
+        </header>
+
+        <!-- Sección del Pozo Acumulado -->
+        <div class="text-center mb-6">
+            <h2 class="text-lg font-semibold text-gray-300 uppercase tracking-wider">Pozo Acumulado</h2>
+            <p id="totalAmount" class="text-4xl font-bold text-green-400 mt-1">$0</p>
+        </div>
+
+        <!-- Sección del partido -->
+        <section class="match-info bg-gray-700/50 rounded-xl p-4 mb-6 flex items-center justify-around">
+            <div class="team text-center">
+                <img src="https://flagcdn.com/w40/co.png" alt="Bandera de Colombia" class="flag-icon mx-auto mb-2">
+                <span class="font-bold text-lg">Colombia</span>
+            </div>
+            <div class="vs text-3xl font-bold text-gray-400">VS</div>
+            <div class="team text-center">
+                <img src="https://flagcdn.com/w40/bo.png" alt="Bandera de Bolivia" class="flag-icon mx-auto mb-2">
+                <span class="font-bold text-lg">Bolivia</span>
+            </div>
+        </section>
+
+        <!-- Formulario para agregar participantes -->
+        <section class="add-participant mb-6">
+            <h2 class="text-xl font-semibold mb-3 text-center">Registrar Nuevo Participante</h2>
+            <div class="flex flex-col sm:flex-row gap-3">
+                <input type="text" id="participantName" class="flex-grow bg-gray-700 text-white placeholder-gray-400 border border-gray-600 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-yellow-400 transition" placeholder="Nombre del participante...">
+                <button id="addParticipantBtn" class="bg-yellow-500 hover:bg-yellow-400 text-gray-900 font-bold py-3 px-6 rounded-lg transition-transform transform hover:scale-105 shadow-lg focus:outline-none focus:ring-2 focus:ring-yellow-300">
+                    Registrar y Asignar Marcador
+                </button>
+            </div>
+            <!-- Contenedor para mensajes de error o estado -->
+            <p id="message" class="text-red-400 text-center mt-3 h-5"></p>
+        </section>
+
+        <!-- Lista de participantes registrados -->
+        <section class="participants-list">
+            <h2 class="text-xl font-semibold mb-4 text-center">Participantes Registrados (<span id="participantCount">0</span>/15)</h2>
+            <div class="bg-gray-700/50 rounded-lg overflow-hidden">
+                <table class="w-full text-left">
+                    <thead class="bg-gray-900/50">
+                        <tr>
+                            <th class="p-4 font-semibold">Participante</th>
+                            <th class="p-4 font-semibold text-center">Marcador (COL - BOL)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="participantsTableBody">
+                         <tr id="empty-state">
+                            <td colspan="2" class="text-center p-6 text-gray-400">
+                                Cargando participantes...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+    <script type="module">
+        // --- IMPORTS DE FIREBASE ---
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, getDocs, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- REFERENCIAS AL DOM ---
+        const participantNameInput = document.getElementById('participantName');
+        const addParticipantBtn = document.getElementById('addParticipantBtn');
+        const participantsTableBody = document.getElementById('participantsTableBody');
+        const participantCountSpan = document.getElementById('participantCount');
+        const messageElement = document.getElementById('message');
+        const totalAmountElement = document.getElementById('totalAmount');
+        
+        // --- CONFIGURACIÓN Y ESTADO DE LA APP ---
+        const MAX_PARTICIPANTS = 15;
+        let db;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+        /**
+         * Genera un marcador aleatorio donde la suma de goles no excede 5.
+         */
+        function generateRandomScore() {
+            const colombiaScore = Math.floor(Math.random() * 6);
+            const maxBoliviaScore = 5 - colombiaScore;
+            const boliviaScore = Math.floor(Math.random() * (maxBoliviaScore + 1));
+            return { colombiaScore, boliviaScore };
+        }
+        
+        /**
+         * Genera un marcador único que no haya sido asignado a otro participante.
+         */
+        function generateUniqueRandomScore(existingParticipants) {
+            const existingScores = new Set(
+                existingParticipants.map(p => `${p.colombiaScore}-${p.boliviaScore}`)
+            );
+            let attempts = 0;
+            const maxAttempts = 50;
+            while (attempts < maxAttempts) {
+                const { colombiaScore, boliviaScore } = generateRandomScore();
+                const scoreString = `${colombiaScore}-${boliviaScore}`;
+                if (!existingScores.has(scoreString)) {
+                    return { colombiaScore, boliviaScore };
+                }
+                attempts++;
+            }
+            return null; // No se pudo encontrar un marcador único
+        }
+
+        /**
+         * Dibuja la lista de participantes en la tabla.
+         */
+        function renderParticipants(participants) {
+            participantsTableBody.innerHTML = '';
+            if (participants.length === 0) {
+                participantsTableBody.innerHTML = `
+                 <tr id="empty-state">
+                    <td colspan="2" class="text-center p-6 text-gray-400">
+                        Aún no hay participantes registrados. ¡Sé el primero!
+                    </td>
+                </tr>`;
+            } else {
+                participants.forEach(participant => {
+                    const row = document.createElement('tr');
+                    row.className = 'border-b border-gray-700 last:border-b-0 hover:bg-gray-700/30 transition-colors fade-in';
+                    row.innerHTML = `
+                        <td class="p-4 font-medium">${participant.name}</td>
+                        <td class="p-4 text-center font-mono text-lg tracking-wider">
+                            <span class="bg-blue-600/50 text-white py-1 px-3 rounded">${participant.colombiaScore}</span>
+                            <span class="mx-2">-</span>
+                            <span class="bg-green-600/50 text-white py-1 px-3 rounded">${participant.boliviaScore}</span>
+                        </td>
+                    `;
+                    participantsTableBody.appendChild(row);
+                });
+            }
+            participantCountSpan.textContent = participants.length;
+            
+            // Calcula y muestra el pozo acumulado
+            const totalAmount = participants.length * 5000;
+            const formatter = new Intl.NumberFormat('es-CO', {
+                style: 'currency',
+                currency: 'COP',
+                minimumFractionDigits: 0,
+            });
+            totalAmountElement.textContent = formatter.format(totalAmount);
+
+            // Deshabilitar el formulario si la polla está llena
+            if (participants.length >= MAX_PARTICIPANTS) {
+                addParticipantBtn.disabled = true;
+                participantNameInput.disabled = true;
+                addParticipantBtn.textContent = "Polla Completa";
+                addParticipantBtn.classList.add('bg-gray-500', 'cursor-not-allowed');
+                addParticipantBtn.classList.remove('bg-yellow-500', 'hover:bg-yellow-400');
+                 participantNameInput.placeholder = "Gracias por participar";
+            } else {
+                addParticipantBtn.disabled = false;
+                participantNameInput.disabled = false;
+                addParticipantBtn.textContent = "Registrar y Asignar Marcador";
+                 addParticipantBtn.classList.remove('bg-gray-500', 'cursor-not-allowed');
+                addParticipantBtn.classList.add('bg-yellow-500', 'hover:bg-yellow-400');
+                participantNameInput.placeholder = "Nombre del participante...";
+            }
+        }
+
+        /**
+         * Muestra un mensaje temporal al usuario.
+         */
+        function showMessage(msg, isError = true) {
+            messageElement.textContent = msg;
+            messageElement.className = isError ? 'text-red-400 text-center mt-3 h-5' : 'text-green-400 text-center mt-3 h-5';
+            setTimeout(() => { messageElement.textContent = ''; }, 3000);
+        }
+
+        /**
+         * Agrega un nuevo participante a la base de datos.
+         */
+        async function addParticipant() {
+            const name = participantNameInput.value.trim();
+            if (name === '') {
+                showMessage('Por favor, ingresa el nombre del participante.');
+                return;
+            }
+
+            // Bloquear el botón para evitar registros duplicados mientras se procesa
+            addParticipantBtn.disabled = true;
+
+            try {
+                const participantsCollectionRef = collection(db, `artifacts/${appId}/public/data/participants`);
+                const querySnapshot = await getDocs(participantsCollectionRef);
+                const currentParticipants = [];
+                querySnapshot.forEach(doc => currentParticipants.push(doc.data()));
+
+                if (currentParticipants.length >= MAX_PARTICIPANTS) {
+                    showMessage('Se ha alcanzado el número máximo de 15 participantes.');
+                    return;
+                }
+
+                const score = generateUniqueRandomScore(currentParticipants);
+                if (score === null) {
+                    showMessage('No se pudo generar un marcador único. Inténtalo de nuevo.');
+                    return;
+                }
+
+                const newParticipant = {
+                    name: name,
+                    colombiaScore: score.colombiaScore,
+                    boliviaScore: score.boliviaScore,
+                    createdAt: new Date().toISOString()
+                };
+
+                await addDoc(participantsCollectionRef, newParticipant);
+                participantNameInput.value = '';
+                showMessage(`¡${name} registrado con ${score.colombiaScore}-${score.boliviaScore}!`, false);
+            
+            } catch (error) {
+                console.error("Error al agregar participante:", error);
+                showMessage("Error al guardar el participante. Inténtalo de nuevo.");
+            } finally {
+                // Volver a habilitar el botón si la polla no está llena
+                const currentCount = parseInt(participantCountSpan.textContent, 10);
+                if (currentCount < MAX_PARTICIPANTS) {
+                     addParticipantBtn.disabled = false;
+                }
+            }
+        }
+        
+        /**
+         * Configura el listener para escuchar cambios en la colección de participantes en tiempo real.
+         */
+        function setupParticipantListener() {
+            const participantsCollection = collection(db, `artifacts/${appId}/public/data/participants`);
+            const q = query(participantsCollection);
+
+            onSnapshot(q, (querySnapshot) => {
+                const participants = [];
+                querySnapshot.forEach((doc) => {
+                    participants.push(doc.data());
+                });
+                renderParticipants(participants);
+            }, (error) => {
+                console.error("Error al obtener participantes:", error);
+                showMessage("Error al cargar la lista de participantes.");
+            });
+        }
+        
+        // --- INICIALIZACIÓN ---
+        async function main() {
+            try {
+                // Usar la configuración de Firebase correcta para el entorno.
+                const firebaseConfig = {
+                  apiKey: "AIzaSyDstYtBn1WEFgLf-87Pq9bxKeIyps7qLyU",
+                  authDomain: "polla-8881c.firebaseapp.com",
+                  projectId: "polla-8881c",
+                  storageBucket: "polla-8881c.firebasestorage.app",
+                  messagingSenderId: "869554180826",
+                  appId: "1:869554180826:web:422f8895186370812acbe3",
+                  measurementId: "G-J7SM24C158"
+                };
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                const auth = getAuth(app);
+                setLogLevel('error');
+
+                // Iniciar sesión de forma anónima, ya que no se usa un token de entorno
+                await signInAnonymously(auth);
+
+                setupParticipantListener();
+
+                // EVENT LISTENERS
+                addParticipantBtn.addEventListener('click', addParticipant);
+                participantNameInput.addEventListener('keypress', (event) => {
+                    if (event.key === 'Enter') addParticipant();
+                });
+
+            } catch (error) {
+                console.error("Error al inicializar Firebase:", error);
+                showMessage("No se pudo conectar a la base de datos.");
+            }
+        }
+        
+        main(); // Iniciar la aplicación
+    </script>
+</body>
+</html>
+
